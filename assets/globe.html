@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>متتبّع الأقمار الصناعية</title>
+<meta name="claude:search" content="A 3D spinning Earth globe with model satellites such as the ISS, Hubble, Starlink, GPS and Arabsat orbiting around it. The user drags to rotate the globe, plays or speeds up time, and clicks a satellite to see where it is over Earth with its latitude, longitude, altitude, speed and ground track. A satellite tracker in the style of NASA and SpaceX orbit viewers.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#04060c;--panel:#0d1322;--card:#141c30;--ink:#eef3ff;--mute:#94a0bd;--line:#26314d;--acc:#ffb020;--blue:#4aa3ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Noto Kufi Arabic",system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh;min-height:560px}
+#stage{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#0f1a33 0%,#04060c 70%)}
+#scene{position:absolute;inset:0;cursor:grab}#scene:active{cursor:grabbing}
+#top{position:absolute;inset-inline:16px;top:14px;pointer-events:none}
+#top h1{margin:0;font-size:clamp(20px,3vw,30px);line-height:1.2}
+#top p{margin:2px 0 0;color:var(--mute);font-size:13px}
+#hint{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--mute);text-align:center;pointer-events:none}
+#bar{direction:ltr;position:absolute;inset-inline:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:rgba(13,19,34,.82);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:14px;padding:8px 12px}
+#bar button{min-height:40px;min-width:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;padding:0 12px}
+#bar button.on{background:var(--acc);color:#1a1200;border-color:var(--acc);font-weight:700}
+#time{flex:1 1 180px;accent-color:var(--acc);height:32px}
+#clock{font-variant-numeric:tabular-nums;direction:ltr;min-width:118px;font-size:14px}
+#side{background:var(--panel);border-inline-start:1px solid var(--line);overflow-y:auto;padding:16px}
+@media(max-width:820px){#app{grid-template-columns:1fr;height:auto}#stage{height:68vh;min-height:430px}#side{border:0;border-top:1px solid var(--line)}}
+</style>
+<div id="app">
+  <div id="stage">
+    <div id="scene" aria-label="الكرة الأرضية والأقمار الصناعية - اسحب للتدوير واضغط على قمر"></div>
+    <div id="hint">جاري تحميل الأرض والقمر ونماذج NASA…</div>
+    <div id="top">
+      <h1>🛰️ متتبّع الأقمار الصناعية</h1>
+      <p>اسحب لتدوير الأرض • عجلة الماوس للتقريب • اضغط على أي قمر</p>
+    </div>
+    <div id="bar">
+      <button id="play" aria-label="تشغيل أو إيقاف">⏸</button>
+      <span id="speeds"></span>
+      <input type="range" id="time" min="0" max="2880" step="0.1" value="0" aria-label="الزمن بالدقائق">
+      <span id="clock">Day 1 - 00:00</span>
+    </div>
+  </div>
+
+  <aside id="side">
+<style>
+h2{font-size:16px;margin:0 0 10px;color:var(--mute);font-weight:600}
+#card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:18px}
+#s-name{font-size:21px;font-weight:700;line-height:1.3;margin:0 0 2px;unicode-bidi:plaintext;text-align:right}
+#s-sub{color:var(--mute);font-size:13px;margin:0 0 12px}
+#coords{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+#coords div{background:#0a1020;border-radius:10px;padding:8px 10px}
+#coords small{display:block;color:var(--mute);font-size:12px}
+#coords b{font-size:19px;font-variant-numeric:tabular-nums;direction:ltr;display:block;text-align:right}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:14px}
+dt{color:var(--mute)}dd{margin:0;font-variant-numeric:tabular-nums;unicode-bidi:plaintext;text-align:right}
+#where{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:rgba(74,163,255,.12);color:#bfe0ff;font-size:14px}
+#vis{margin:8px 0 0;padding:10px 12px;border-radius:10px;font-size:14px}
+.up{background:rgba(60,200,120,.15);color:#9ff0c0}.down{background:rgba(255,90,90,.13);color:#ffb3b3}
+.row{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.row select{flex:1;min-height:40px;background:#0a1020;border:1px solid var(--line);border-radius:10px;padding:0 10px}
+#follow{min-height:40px;border-radius:10px;border:1px solid var(--line);background:#0a1020;cursor:pointer;padding:0 12px}
+#follow.on{background:var(--acc);color:#1a1200;border-color:var(--acc)}
+.vb{min-height:40px;border-radius:10px;border:1px solid var(--line);background:#0a1020;cursor:pointer;padding:0 12px}
+#list{display:flex;flex-direction:column;gap:6px}
+#list button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;padding:6px 12px;text-align:start}
+#list button.sel{border-color:var(--acc);background:#21283d}
+#list i{width:10px;height:10px;border-radius:50%;flex:none}
+#list span{flex:1;unicode-bidi:plaintext;text-align:right}
+#list em{font-style:normal;color:var(--mute);font-size:12px}
+.note{color:var(--mute);font-size:12px;margin-top:14px}
+</style>
+    <div id="card">
+      <p id="s-name">—</p>
+      <p id="s-sub"></p>
+      <div id="coords">
+        <div><small>خط العرض</small><b id="lat">—</b></div>
+        <div><small>خط الطول</small><b id="lon">—</b></div>
+      </div>
+      <dl>
+        <dt>الارتفاع</dt><dd id="alt"></dd>
+        <dt>السرعة</dt><dd id="spd"></dd>
+        <dt>زمن الدورة</dt><dd id="per"></dd>
+        <dt>نوع المدار</dt><dd id="cls"></dd>
+      </dl>
+      <p id="where"></p>
+      <div class="row">
+        <label for="city">من مدينة:</label>
+        <select id="city"></select>
+      </div>
+      <p id="vis"></p>
+      <div class="row"><button id="follow">🔍 قرّب على القمر</button><button id="v-moon" class="vb">🌙 شوف القمر</button><button id="v-sun" class="vb">☀️ عكس الشمس</button></div>
+    </div>
+    <h2>الأقمار</h2>
+    <div id="list"></div>
+    <p class="note">محاكاة تعليمية بمدار دائري. مواقع البداية افتراضية، والمسافات وأحجام الأقمار مكبّرة عشان تبين. صور الأرض (8K) والقمر ونماذج الأقمار: NASA. خريطة درب التبانة: ESA/Gaia/DPAC.</p>
+  </aside>
+</div>
+
+<script>const LAND = __LAND__, TEX = __TEX__, MODELS = __MODELS__;</script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Lensflare.js"></script>
+<script>
+{
+const PI = Math.PI, R = 6371.0, MU = 398600.4418, ROT = 360 / 1436.07;
+const SATS = __SATS__;   // the satellite list comes from Python (app.py)
+const opColor = op => OP_COLOR[op] || "#ff66cc";
+const OP_COLOR = {"NASA":"#4aa3ff","CNSA":"#ff5a5a","SpaceX":"#e6e9f2","NOAA":"#3fd0c9","ESA":"#7b8cff","Eutelsat OneWeb":"#c77dff","US Space Force":"#7fe07f","Arabsat":"#ffb020"};
+const CITIES = {"عمّان":[31.95,35.93],"الرياض":[24.71,46.68],"القاهرة":[30.04,31.24],"دبي":[25.20,55.27],"لندن":[51.51,-0.13],"نيويورك":[40.71,-74.01],"هيوستن (NASA)":[29.56,-95.09],"كيب كانافيرال (SpaceX)":[28.39,-80.60],"طوكيو":[35.68,139.69],"سيدني":[-33.87,151.21]};
+
+const $ = id => document.getElementById(id);
+const sd = a => Math.sin(a * PI / 180), cd = a => Math.cos(a * PI / 180);
+const asd = v => Math.asin(Math.max(-1, Math.min(1, v))) * 180 / PI;
+const normLon = l => { l = ((l % 360) + 360) % 360; return l > 180 ? l - 360 : l; };
+const fmt = (x, d = 0) => x.toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const period = alt => 2 * PI * Math.sqrt((R + alt) ** 3 / MU) / 60;
+const speedOf = alt => Math.sqrt(MU / (R + alt));
+const orbitClass = a => a < 2000 ? "LEO - منخفض" : a < 35586 ? "MEO - متوسط" : a <= 35986 ? "GEO - ثابت" : "HEO - مرتفع";
+const dispR = alt => 1.25 + 0.5 * Math.log10(1 + alt / 1000);   // مسافة مضغوطة للعرض
+// biggest size a model can have without touching the Earth (its centre is at dispR, the surface at 1.0)
+function fitScale(k) {
+  const o = satObjs[k], s = SATS[k], want = (s.altitude > 10000 ? 1.6 : 1) * (k === selIdx ? (s.model === "iss" ? 1.3 : 1.7) : 1);
+  if (!o) return;
+  o.model.scale.setScalar(1); o.model.rotation.set(0, 0, 0); o.model.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(o.model), c = o.grp.position;   // farthest corner from the satellite's own centre
+  const r = Math.max(b.min.clone().sub(c).length(), b.max.clone().sub(c).length());
+  const room = dispR(s.altitude) - 1.03;                                       // stay above the clouds
+  o.model.scale.setScalar(Math.min(want, room / Math.max(r, 1e-6)));
+}
+function eci(s, u) {
+  const n = s.raan, i = s.inclination;
+  return [cd(n) * cd(u) - sd(n) * sd(u) * cd(i), sd(n) * cd(u) + cd(n) * sd(u) * cd(i), sd(u) * sd(i)];
+}
+const argLat = (s, m) => s.phase + 360 * m / period(s.altitude);
+function subPoint(s, m) {
+  const [x, y, z] = eci(s, argLat(s, m));
+  return [asd(z), normLon(Math.atan2(y, x) * 180 / PI - ROT * m)];
+}
+const obs = (la, lo) => [cd(la) * cd(lo), cd(la) * sd(lo), sd(la)];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function elevation(s, m, la, lo) {
+  const [ila, ilo] = subPoint(s, m), c = dot(obs(ila, ilo), obs(la, lo)), r = R + s.altitude;
+  const dist = Math.sqrt(R * R + r * r - 2 * R * r * c), sn = Math.sqrt(Math.max(0, 1 - c * c));
+  const el = sn === 0 ? (c > 0 ? 90 : -90) : (t => asd(t / Math.sqrt(1 + t * t)))((c - R / r) / sn);
+  return [el, dist];
+}
+function nearest(la, lo) {
+  const p = obs(la, lo); let bn = "", bd = Infinity;
+  for (const [n, [a, b]] of Object.entries(CITIES)) { const d = R * Math.acos(Math.min(1, Math.max(-1, dot(p, obs(a, b))))); if (d < bd) { bd = d; bn = n; } }
+  return [bn, bd];
+}
+function onLand(la, lo) {
+  let inside = false;
+  for (const r of LAND) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const xi = r[i], yi = r[i + 1], xj = r[j], yj = r[j + 1];
+    if ((yi > la) !== (yj > la) && lo < (xj - xi) * (la - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+const ftime = m => { m = Math.floor(m); return `Day ${Math.floor(m / 1440) + 1} - ${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+
+// ---------- state ----------
+let minute = 0, playing = true, speed = 60, selIdx = 0, follow = false;
+const SPEEDS = [[1, "×1"], [60, "×60"], [600, "×600"], [3000, "×3000"]];
+
+// ---------- side list ----------
+$("list").innerHTML = SATS.map((s, i) => `<button data-i="${i}"><i style="background:${opColor(s.operator)}"></i><span></span><em></em></button>`).join("");
+[...$("list").children].forEach((b, i) => { b.querySelector("span").textContent = SATS[i].name; b.querySelector("em").textContent = SATS[i].operator; b.onclick = () => select(i); });
+$("city").innerHTML = Object.keys(CITIES).map(c => `<option></option>`).join("");
+[...$("city").options].forEach((o, i) => { o.textContent = o.value = Object.keys(CITIES)[i]; });
+$("speeds").innerHTML = SPEEDS.map(([v, t]) => `<button data-v="${v}">${t}</button>`).join(" ");
+const paintSpeeds = () => [...$("speeds").children].forEach(b => b.classList.toggle("on", +b.dataset.v === speed));
+$("speeds").onclick = e => { const v = e.target.dataset && e.target.dataset.v; if (v) { speed = +v; paintSpeeds(); save(); } };
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "⏸" : "▶"; save(); };
+$("time").oninput = () => { minute = +$("time").value; save(); };
+$("follow").onclick = () => {
+  follow = !follow; $("follow").classList.toggle("on", follow);
+  $("follow").textContent = follow ? "🌍 ارجع للكرة الأرضية" : "🔍 قرّب على القمر";
+  if (!ok) return;
+  controls.minDistance = follow ? 0.06 : 1.15;
+  if (!follow) { controls.target.set(0, 0, 0); camera.position.set(0.8, 1.6, 4.6); }
+};
+$("city").onchange = () => save();
+function stopFollow() { if (follow) $("follow").click(); }
+$("v-moon").onclick = () => { if (!ok) return; stopFollow();                    // Earth and Moon side by side
+  const m = moon.position.clone(), side = new THREE.Vector3(0, 1, 0).cross(m).normalize();
+  controls.target.copy(m.clone().multiplyScalar(0.5)); camera.position.copy(m.clone().multiplyScalar(0.5).add(side.multiplyScalar(13)).add(new THREE.Vector3(0, 4, 0))); };
+$("v-sun").onclick = () => { if (!ok) return; stopFollow();                     // from the night side: the Sun rising behind Earth
+  controls.target.set(0, 0, 0); camera.position.copy(SUN_DIR.clone().multiplyScalar(-3.2).add(new THREE.Vector3(0, 0.25, 0))); };
+paintSpeeds();
+
+// ---------- 3D ----------
+let ok = true, renderer, scene, camera;
+const host = $("scene");
+try {
+  renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(42, 1, 0.002, 500);
+  camera.position.set(0.8, 1.6, 4.6);
+} catch (e) { ok = false; $("hint").textContent = "ما قدرنا نرسم الكرة الأرضية هون (WebGL مش متاح) — المعلومات على الجنب شغّالة"; }
+let controls, earthGroup, satObjs = [], hits = [], orbitLines = [], track, trackPos, drop, marker, clouds, moon, moonLight, env = null, SUN_DIR;
+const TRACK_N = 240;
+const toV = ([x, y, z], r) => new THREE.Vector3(x * r, z * r, -y * r);
+const llToV = (la, lo, r) => new THREE.Vector3(cd(la) * cd(lo) * r, sd(la) * r, -cd(la) * sd(lo) * r);
+
+if (ok) {
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+  host.appendChild(renderer.domElement);
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  Object.assign(controls, {enableDamping: true, dampingFactor: 0.08, enablePan: false, minDistance: 1.15, maxDistance: 30, rotateSpeed: 0.6});
+
+  // Earth: NASA Blue Marble + terrain bump + shiny oceans + city lights on the night side
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+  const manager = new THREE.LoadingManager(() => { const h = $("hint"); if (h) h.remove(); });
+  const loader = new THREE.TextureLoader(manager), tx = f => loader.load(TEX[f] || ("textures/" + f));
+  const day = tx("earth-day.jpg"), night = tx("earth-night.jpg");
+  day.encoding = night.encoding = THREE.sRGBEncoding;
+  day.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const earthMat = new THREE.MeshPhongMaterial({
+    map: day, bumpMap: tx("earth-bump.jpg"), bumpScale: 0.025,
+    specularMap: tx("earth-water.jpg"), specular: new THREE.Color(0x9fb4cc), shininess: 45,
+    emissiveMap: night, emissive: new THREE.Color(0xffe0b0), emissiveIntensity: 1.2,
+  });
+  SUN_DIR = new THREE.Vector3(5, 1.5, 3).normalize(); const sunView = {value: new THREE.Vector3()};
+  earthMat.onBeforeCompile = sh => {
+    sh.uniforms.sunView = sunView;
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 sunView;")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1.0 - smoothstep(-0.25, 0.15, dot(normal, sunView));");
+  };
+  window.__sunView = () => sunView.value.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);
+
+  earthGroup = new THREE.Group(); scene.add(earthGroup);
+  earthGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), earthMat));
+  // atmosphere: blue on the day side, orange at sunrise/sunset, dark at night; thicker toward the edge
+  const atmoVert = [
+    "varying vec3 vN; varying vec3 vP;",
+    "void main() {",
+    "  vec4 wp = modelMatrix * vec4(position, 1.0);",
+    "  vP = wp.xyz; vN = normalize(mat3(modelMatrix) * normal);",
+    "  gl_Position = projectionMatrix * viewMatrix * wp;",
+    "}"].join("\n");
+  const atmoFrag = [
+    "uniform vec3 sunDir; uniform float power; uniform float strength;",
+    "varying vec3 vN; varying vec3 vP;",
+    "void main() {",
+    "  vec3 n = normalize(vN);",
+    "  vec3 v = normalize(cameraPosition - vP);",
+    "  float rim = pow(1.0 - abs(dot(n, v)), power);",
+    "  float s = dot(n, sunDir);",
+    "  float day = smoothstep(-0.3, 0.5, s);",
+    "  float dusk = smoothstep(-0.35, 0.0, s) * (1.0 - smoothstep(0.0, 0.4, s));",
+    "  vec3 col = mix(vec3(0.32, 0.58, 1.0), vec3(1.0, 0.52, 0.22), dusk * 0.7);",
+    "  gl_FragColor = vec4(col, rim * strength * (0.08 + 0.92 * day));",
+    "}"].join("\n");
+  const atmoMat = (power, strength, side) => new THREE.ShaderMaterial({
+    vertexShader: atmoVert, fragmentShader: atmoFrag, side, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: {sunDir: {value: SUN_DIR}, power: {value: power}, strength: {value: strength}},
+  });
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(1.04, 128, 64), atmoMat(2.2, 1.4, THREE.BackSide)));    // halo around the planet
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(1.009, 128, 64), atmoMat(3.5, 0.9, THREE.FrontSide)));  // haze over the surface near the edge
+  scene.add(new THREE.AmbientLight(0xffffff, 0.16));
+  const sun = new THREE.DirectionalLight(0xfff6e8, 1.5); sun.position.copy(SUN_DIR).multiplyScalar(10); scene.add(sun);
+
+  // clouds: a thin layer just above the surface, lit by the sun
+  clouds = new THREE.Mesh(new THREE.SphereGeometry(1.006, 192, 96), new THREE.MeshPhongMaterial({color: 0xffffff, alphaMap: tx("clouds.jpg"), transparent: true, depthWrite: false, opacity: 0.88, shininess: 0}));
+  earthGroup.add(clouds);
+
+  // the Sun: bright disc + glow + lens flare (direction matches the light)
+  const radial = (stops, size = 256) => {
+    const c = document.createElement("canvas"); c.width = c.height = size; const x = c.getContext("2d"), gr = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    stops.forEach(([o, col]) => gr.addColorStop(o, col)); x.fillStyle = gr; x.fillRect(0, 0, size, size); return new THREE.CanvasTexture(c);
+  };
+  const sunPos = SUN_DIR.clone().multiplyScalar(48);
+  const sunCore = new THREE.Sprite(new THREE.SpriteMaterial({map: radial([[0, "rgba(255,255,255,1)"], [0.25, "rgba(255,250,235,1)"], [0.32, "rgba(255,230,170,.6)"], [1, "rgba(255,200,120,0)"]]), blending: THREE.AdditiveBlending, depthWrite: false}));
+  sunCore.scale.set(4.5, 4.5, 1); sunCore.position.copy(sunPos); scene.add(sunCore);
+  const sunHalo = new THREE.Sprite(new THREE.SpriteMaterial({map: radial([[0, "rgba(255,240,200,.35)"], [0.4, "rgba(255,200,120,.08)"], [1, "rgba(255,180,100,0)"]]), blending: THREE.AdditiveBlending, depthWrite: false}));
+  sunHalo.scale.set(26, 26, 1); sunHalo.position.copy(sunPos); scene.add(sunHalo);
+  try {
+    const flare = new THREE.Lensflare(), ring = radial([[0, "rgba(255,255,255,0)"], [0.7, "rgba(255,255,255,0)"], [0.8, "rgba(180,220,255,.5)"], [1, "rgba(180,220,255,0)"]], 128);
+    const spot = radial([[0, "rgba(255,255,255,.9)"], [0.3, "rgba(255,240,210,.35)"], [1, "rgba(255,220,160,0)"]], 128);
+    flare.addElement(new THREE.LensflareElement(spot, 380, 0, new THREE.Color(0xfff2dd)));
+    flare.addElement(new THREE.LensflareElement(ring, 70, 0.55, new THREE.Color(0x88bbff)));
+    flare.addElement(new THREE.LensflareElement(spot, 50, 0.75, new THREE.Color(0xffcc88)));
+    flare.addElement(new THREE.LensflareElement(ring, 120, 1.0, new THREE.Color(0x99ffcc)));
+    flare.position.copy(sunPos); scene.add(flare);
+  } catch (e) { /* lens flare optional */ }
+
+  // the Moon: real map, lit by the same sun so its phase is real for the scene; faces Earth (tidally locked)
+  moon = new THREE.Mesh(new THREE.SphereGeometry(0.273, 64, 48), new THREE.MeshStandardMaterial({map: tx("moon.jpg"), roughness: 1, metalness: 0}));
+  moon.material.map.encoding = THREE.sRGBEncoding;
+  scene.add(moon);
+  moonLight = new THREE.DirectionalLight(0x9fb8ff, 0.0); scene.add(moonLight);
+
+  const skyTex = tx("sky.jpg"); skyTex.encoding = THREE.sRGBEncoding;                 // ESA Gaia map of the Milky Way
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 64, 32), new THREE.MeshBasicMaterial({map: skyTex, side: THREE.BackSide, depthWrite: false, toneMapped: false}));
+  sky.rotation.set(1.05, 0, 0.45); scene.add(sky);
+
+  // ---------- realistic satellite models ----------
+  // textures drawn once: crinkled gold / silver insulation foil, solar cells, white panels
+  function foilTex(base, light, dark) {
+    const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+    g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 260; i++) {
+      g.fillStyle = Math.random() < 0.5 ? light : dark; g.globalAlpha = 0.18 + Math.random() * 0.3;
+      g.beginPath(); const x = Math.random() * 256, y = Math.random() * 256;
+      g.moveTo(x, y); for (let k = 0; k < 3; k++) g.lineTo(x + (Math.random() - .5) * 70, y + (Math.random() - .5) * 70); g.fill();
+    }
+    g.globalAlpha = 1; const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  }
+  function cellTex(cell, line) {
+    const c = document.createElement("canvas"); c.width = 128; c.height = 512; const g = c.getContext("2d");
+    g.fillStyle = line; g.fillRect(0, 0, 128, 512);
+    for (let y = 3; y < 512; y += 16) for (let x = 3; x < 128; x += 16) { g.fillStyle = cell; g.fillRect(x, y, 13, 13); g.fillStyle = "rgba(255,255,255,.07)"; g.fillRect(x, y, 13, 3); }
+    g.fillStyle = "#c9ced6"; g.fillRect(0, 0, 128, 3); g.fillRect(0, 509, 128, 3); g.fillRect(0, 0, 3, 512); g.fillRect(125, 0, 3, 512);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  }
+  const goldFoil = foilTex("#c8952e", "#ffe08a", "#7a5410"), silverFoil = foilTex("#b9bec6", "#ffffff", "#6c7079");
+  goldFoil.encoding = silverFoil.encoding = THREE.sRGBEncoding;
+  try {   // what the shiny parts reflect: black space, a bright sun, and the blue Earth glow
+    const es = new THREE.Scene();
+    es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({color: 0x0a0f18, side: THREE.BackSide})));
+    const sd = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 8), new THREE.MeshBasicMaterial({color: new THREE.Color(9, 8.5, 7.5)}));
+    sd.position.copy(SUN_DIR).multiplyScalar(40); es.add(sd);
+    const eg = new THREE.Mesh(new THREE.SphereGeometry(22, 32, 16), new THREE.MeshBasicMaterial({color: new THREE.Color(0.18, 0.32, 0.55)}));
+    eg.position.set(0, -38, 0); es.add(eg);
+    env = new THREE.PMREMGenerator(renderer).fromScene(es, 0.02).texture;
+  } catch (e) { /* reflections optional */ }
+  const std = o => new THREE.MeshStandardMaterial(Object.assign({envMap: env, envMapIntensity: 0.6}, o));
+  const M = {
+    gold:   std({map: goldFoil, bumpMap: goldFoil, bumpScale: 0.0006, metalness: 0.45, roughness: 0.4, emissive: 0x1c1203}),
+    silver: std({map: silverFoil, bumpMap: silverFoil, bumpScale: 0.0006, metalness: 0.45, roughness: 0.35, emissive: 0x121316}),
+    white:  std({color: 0xeeece6, metalness: 0.05, roughness: 0.6, emissive: 0x161616}),
+    metal:  std({color: 0xa8adb5, metalness: 0.9, roughness: 0.35}),
+    dark:   std({color: 0x2c3038, metalness: 0.6, roughness: 0.45, emissive: 0x08090b}),
+    cells:  std({map: cellTex("#13306e", "#0a1633"), metalness: 0.55, roughness: 0.22, emissive: 0x05102e, side: THREE.DoubleSide}),
+    darkCells: std({map: cellTex("#1d2230", "#11141b"), metalness: 0.6, roughness: 0.25, emissive: 0x05060a, side: THREE.DoubleSide}),
+  };
+  const at = (o, x, y, z) => (o.position.set(x, y, z), o);
+  const rot = (o, x, y, z) => (o.rotation.set(x, y, z), o);
+  const box = (w, h, d, m) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  const cyl = (r, l, m, r2 = r) => rot(new THREE.Mesh(new THREE.CylinderGeometry(r, r2, l, 24), m), PI / 2, 0, 0);   // along z
+  const rod = (l, axis = "x") => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0008, 0.0008, l, 6), M.metal); if (axis === "x") c.rotation.z = PI / 2; if (axis === "z") c.rotation.x = PI / 2; return c; };
+  const nozzle = r => rot(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.5, r, r * 2, 14, 1, true), M.dark), PI / 2, 0, 0);
+  function dish(r, depth) {   // parabolic reflector facing +z
+    const pts = []; for (let i = 0; i <= 10; i++) { const x = r * i / 10; pts.push(new THREE.Vector2(x, depth * (x / r) ** 2)); }
+    const d = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), std({color: 0xf4f2ea, metalness: 0.1, roughness: 0.5, side: THREE.DoubleSide}));
+    d.rotation.x = -PI / 2; const g = new THREE.Group(); g.add(d, at(rod(depth * 1.6, "z"), 0, 0, depth * 0.8)); return g;
+  }
+  // solar array: several hinged panels along x with a boom and a yoke back to the body
+  function array(len, wid, segs, side, mat = M.cells, gap = 0.0015) {
+    const g = new THREE.Group(), seg = (len - gap * (segs - 1)) / segs;
+    for (let k = 0; k < segs; k++) g.add(at(box(seg, 0.0012, wid, mat), side * (seg / 2 + k * (seg + gap)), 0, 0));
+    g.add(at(rod(len + 0.01), side * len / 2, 0, 0));
+    return g;
+  }
+  function buildModel(kind) {
+    const g = new THREE.Group(), add = (...o) => o.forEach(x => g.add(x));
+    if (kind === "iss") {
+      add(box(0.17, 0.006, 0.006, M.metal), at(box(0.17, 0.002, 0.002, M.dark), 0, 0.0035, 0.0035));             // integrated truss
+      add(at(cyl(0.0062, 0.03, M.white), 0, 0, 0.012), at(cyl(0.0062, 0.026, M.white), 0, 0, -0.016),            // US lab + node
+          at(cyl(0.0058, 0.028, M.white), 0, 0, -0.043), at(cyl(0.0052, 0.024, M.silver), 0, 0, -0.068),          // Zarya + Zvezda
+          at(rot(cyl(0.0055, 0.022, M.white), 0, PI / 2, 0), 0.014, 0, 0.006), at(rot(cyl(0.0055, 0.022, M.white), 0, PI / 2, 0), -0.014, 0, 0.006));
+      for (const x of [-0.074, -0.058, 0.058, 0.074]) for (const y of [-1, 1]) {                                 // 8 big wings, two blankets each
+        const w = new THREE.Group(); w.add(at(box(0.0055, 0.0008, 0.068, M.cells), -0.0034, 0, 0), at(box(0.0055, 0.0008, 0.068, M.cells), 0.0034, 0, 0), rod(0.07, "z"));
+        add(at(rot(w, PI / 2, 0, 0), x, y * 0.038, 0));
+      }
+      for (const x of [-0.03, 0.03]) add(at(rot(box(0.022, 0.0008, 0.01, M.white), 0, 0, PI / 2), x, -0.016, 0));   // radiators
+      for (const x of [-1, 1]) add(at(box(0.02, 0.0008, 0.006, M.cells), x * 0.016, 0, -0.068));                    // Russian arrays
+    } else if (kind === "tiangong") {
+      add(cyl(0.0065, 0.05, M.white), at(cyl(0.0075, 0.012, M.silver), 0, 0, 0.026), at(nozzle(0.003), 0, 0, -0.027));
+      add(at(rot(cyl(0.0065, 0.05, M.white), 0, PI / 2, 0), 0, 0, -0.012));                                       // two lab modules (T)
+      for (const x of [-1, 1]) add(at(array(0.045, 0.014, 4, x), x * 0.025, 0, -0.012), at(rot(array(0.022, 0.009, 2, x), 0, 0, 0), 0, x * 0.008, 0.008));
+    } else if (kind === "hubble") {
+      add(cyl(0.011, 0.04, M.silver), at(cyl(0.0122, 0.022, M.silver), 0, 0, -0.029), at(cyl(0.0112, 0.003, M.dark), 0, 0, 0.021));
+      add(at(rot(new THREE.Mesh(new THREE.CircleGeometry(0.011, 24), M.silver), 0, -1.1, 0), -0.0045, 0, 0.026));   // open aperture door
+      for (const x of [-1, 1]) {
+        add(at(rot(array(0.004, 0.024, 1, x, M.cells), 0, PI / 2, 0), x * 0.013, 0, -0.01));
+        add(at(rot(box(0.0245, 0.001, 0.042, M.cells), 0, 0, PI / 2), x * 0.017, 0, -0.008));                    // twin flat arrays
+        add(at(rod(0.016, "y"), 0, x * 0.019, -0.022), at(rot(dish(0.0045, 0.002), x * PI / 2, 0, 0), 0, x * 0.027, -0.022));   // high-gain antennas
+      }
+    } else if (kind === "starlink") {                                                                               // V2-mini: flat bus + twin wings
+      add(box(0.03, 0.0035, 0.014, M.dark), at(box(0.03, 0.0008, 0.014, M.metal), 0, 0.0022, 0), at(box(0.005, 0.005, 0.005, M.metal), 0.017, 0, 0));
+      for (const z of [-0.006, 0.006]) add(at(rot(array(0.09, 0.011, 6, 1, M.darkCells, 0.0008), 0, 0, 0.18), 0.02, 0.003, z));
+      add(at(rot(dish(0.003, 0.0012), 0, 0, 0), -0.008, 0, 0.0075), at(rot(dish(0.003, 0.0012), 0, 0, 0), 0.004, 0, 0.0075));
+    } else if (kind === "polar") {                                                                                  // Landsat / Sentinel / NOAA style
+      add(box(0.02, 0.022, 0.034, M.gold), at(box(0.012, 0.01, 0.012, M.silver), 0.002, -0.004, 0.022), at(cyl(0.004, 0.008, M.dark), -0.006, 0.004, 0.02));
+      add(at(rod(0.012), 0.016, 0.006, -0.008), at(array(0.07, 0.026, 3, 1), 0.022, 0.006, -0.008));
+      add(at(rot(dish(0.004, 0.002), 0, 0, 0), -0.006, -0.007, 0.018), at(rot(rod(0.02, "y"), 0, 0, 0), -0.008, 0.02, -0.012));
+    } else if (kind === "oneweb") {
+      add(box(0.018, 0.018, 0.022, M.silver), at(box(0.014, 0.014, 0.002, M.white), 0, 0, 0.012), at(nozzle(0.002), 0, 0, -0.012));
+      for (const x of [-1, 1]) add(at(rod(0.006), x * 0.012, 0, 0), at(array(0.04, 0.016, 2, x), x * 0.015, 0, 0));
+    } else if (kind === "gps") {                                                                                    // GPS III
+      add(box(0.026, 0.024, 0.028, M.gold), at(box(0.022, 0.02, 0.002, M.white), 0, 0, 0.015));
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) add(at(cyl(0.0016, 0.006, M.metal), i * 0.006, j * 0.006, 0.019));   // L-band helix array
+      for (const x of [-1, 1]) add(at(rod(0.012), x * 0.019, 0, 0), at(array(0.06, 0.024, 3, x), x * 0.024, 0, 0));
+      add(at(nozzle(0.003), 0, 0, -0.016));
+    } else {                                                                                                        // geostationary comms (Arabsat)
+      add(box(0.028, 0.034, 0.032, M.gold), at(box(0.029, 0.03, 0.001, M.white), 0, 0, 0.0165));
+      for (const y of [-1, 1]) add(at(box(0.026, 0.001, 0.028, M.white), 0, y * 0.0175, 0));                          // radiators
+      for (const x of [-1, 1]) {
+        add(at(rod(0.014), x * 0.021, 0, 0), at(array(0.09, 0.026, 4, x), x * 0.028, 0, 0));
+        add(at(rot(dish(0.016, 0.006), 0, x * 0.9, 0), x * 0.024, 0, 0.02), at(rod(0.012, "x"), x * 0.017, 0, 0.012));  // deployed reflectors
+      }
+      add(at(dish(0.006, 0.003), 0, 0.008, 0.018), at(nozzle(0.004), 0, 0, -0.018));
+    }
+    return g;
+  }
+  const KIND = {iss: "iss", tiangong: "tiangong", hubble: "hubble", starlink: "starlink", noaa: "polar", landsat: "polar",
+                sentinel: "polar", oneweb: "oneweb", gps: "gps", geo: "geo"};
+  // official NASA 3D models (simplified for the web)
+  const NASA = {iss: ["iss.json", 0.1], hubble: ["hubble.json", 0.065], landsat: ["landsat.json", 0.065], noaa: ["noaa.json", 0.065],
+                sentinel: ["sentinel6.json", 0.065], geo: ["ssl1300.json", 0.09]};
+  const gltf = THREE.GLTFLoader ? new THREE.GLTFLoader(manager) : null;
+  const panelMat = std({color: 0x1b2f63, metalness: 0.6, roughness: 0.22, emissive: 0x050d24, side: THREE.DoubleSide});
+  function loadNasa(name, model) {
+    if (!gltf || !NASA[name]) return;
+    const [file, size] = NASA[name];
+    const done = res => {
+      const obj = res.scene, box = new THREE.Box3().setFromObject(obj), dim = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+      obj.position.sub(c);
+      obj.traverse(m => {
+        if (!m.isMesh) return;
+        if (/solarpanel.?face|solarpanel-\d|mainpanels/i.test(m.material.name)) { m.material = panelMat; return; }
+        const mt = m.material;
+        mt.envMap = env; mt.envMapIntensity = 0.6; mt.side = THREE.DoubleSide;
+        mt.metalness = Math.min(mt.metalness, 0.35); mt.roughness = Math.max(mt.roughness, 0.4);
+        mt.needsUpdate = true;
+      });
+      const wrap = new THREE.Group(); wrap.add(obj); wrap.scale.setScalar(size / Math.max(dim.x, dim.y, dim.z));
+      const beacon = model.userData.beacon;
+      model.clear(); model.add(wrap); if (beacon) model.add(beacon);
+      const k = satObjs.findIndex(o => o.model === model); if (k >= 0) fitScale(k);
+    }, failed = () => { /* keep the hand-built model if the file fails */ };
+    if (MODELS[file]) gltf.parse(MODELS[file], "", done, failed);
+    else gltf.load("models/" + file, done, undefined, failed);
+  }
+  const hitGeo = new THREE.SphereGeometry(0.09, 8, 6), hitMat = new THREE.MeshBasicMaterial({visible: false});
+  SATS.forEach((s, i) => {
+    const col = new THREE.Color(opColor(s.operator)), grp = new THREE.Group();
+    const model = buildModel(KIND[s.model] || "geo");
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.004, 10, 8), new THREE.MeshBasicMaterial({color: col}));
+    beacon.position.y = 0.02; model.add(beacon); model.userData.beacon = beacon;
+    loadNasa(s.model, model);
+    const scale = s.altitude > 10000 ? 1.6 : 1; model.scale.setScalar(scale);
+    grp.add(model);
+    const hit = new THREE.Mesh(hitGeo, hitMat); hit.userData.i = i; grp.add(hit); hits.push(hit);
+    scene.add(grp); satObjs.push({grp, model, beacon});
+
+    const pts = []; for (let u = 0; u <= 360; u += 2) pts.push(toV(eci(s, u), dispR(s.altitude)));
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: col, transparent: true, opacity: 0.08}));
+    scene.add(line); orbitLines.push(line);
+  });
+
+  // ground track + drop line + sub-satellite marker (rotate with the Earth)
+  trackPos = new Float32Array(TRACK_N * 3);
+  const tg = new THREE.BufferGeometry(); tg.setAttribute("position", new THREE.BufferAttribute(trackPos, 3));
+  track = new THREE.Line(tg, new THREE.LineBasicMaterial({color: 0xffb020, transparent: true, opacity: 0.95}));
+  earthGroup.add(track);
+  marker = new THREE.Mesh(new THREE.SphereGeometry(0.016, 16, 12), new THREE.MeshBasicMaterial({color: 0xffb020}));
+  earthGroup.add(marker);
+  drop = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineDashedMaterial({color: 0xffb020, dashSize: 0.02, gapSize: 0.015}));
+  scene.add(drop);
+
+  // click on a satellite
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(); let down = null;
+  renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener("pointerup", e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    const hit = ray.intersectObjects(hits)[0];
+    if (hit) select(hit.object.userData.i);
+  });
+  renderer.domElement.addEventListener("pointermove", e => {
+    const r = renderer.domElement.getBoundingClientRect();
+    ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    host.style.cursor = ray.intersectObjects(hits).length ? "pointer" : "";
+  });
+
+  const fit = () => { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h, false); renderer.domElement.style.width = w + "px"; renderer.domElement.style.height = h + "px"; camera.aspect = w / h; camera.updateProjectionMatrix(); };
+  const ro = new ResizeObserver(fit); ro.observe(host); fit();
+}
+
+function select(i) {
+  selIdx = i;
+  [...$("list").children].forEach((b, k) => b.classList.toggle("sel", k === i));
+  orbitLines.forEach((l, k) => { l.material.opacity = k === i ? 0.85 : 0.08; });
+  satObjs.forEach((o, k) => fitScale(k));
+  const s = SATS[i];
+  $("s-name").textContent = s.name;
+  $("s-sub").textContent = s.operator + " • " + s.type;
+  $("alt").textContent = fmt(s.altitude) + " km";
+  const v = speedOf(s.altitude); $("spd").textContent = `${v.toFixed(2)} km/s (${fmt(v * 3600)} km/h)`;
+  const T = period(s.altitude); $("per").textContent = T < 120 ? `${T.toFixed(1)} دقيقة` : `${(T / 60).toFixed(2)} ساعة`;
+  $("cls").textContent = orbitClass(s.altitude);
+  if (follow && ok) controls.target.set(99, 99, 99);   // forces a jump to the new satellite
+  info(); save();
+}
+
+function info() {
+  const s = SATS[selIdx], [la, lo] = subPoint(s, minute);
+  $("lat").textContent = `${Math.abs(la).toFixed(3)}° ${la >= 0 ? "N" : "S"}`;
+  $("lon").textContent = `${Math.abs(lo).toFixed(3)}° ${lo >= 0 ? "E" : "W"}`;
+  const [c, d] = nearest(la, lo);
+  $("where").textContent = `📍 فوق ${onLand(la, lo) ? "اليابسة" : "المحيط"} — أقرب مدينة: ${c} (حوالي ${fmt(d)} km)`;
+  const [cla, clo] = CITIES[$("city").value], [el, dist] = elevation(s, minute, cla, clo);
+  const v = $("vis");
+  const cn = $("city").value;
+  v.className = el >= 10 ? "up" : "down";
+  v.textContent = el >= 10 ? `✅ ظاهر من ${cn} — زاوية ${el.toFixed(1)}° ومسافة ${fmt(dist)} km`
+    : el >= 0 ? `فوق أفق ${cn} بس منخفض (${el.toFixed(1)}°) — المسافة ${fmt(dist)} km`
+    : `تحت الأفق في ${cn} (${el.toFixed(1)}°) — المسافة ${fmt(dist)} km`;
+  $("clock").textContent = ftime(minute);
+  $("time").value = minute;
+}
+
+// ---------- loop ----------
+let last = performance.now(), lastInfo = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) { minute += dt * speed / 60; if (minute > 2880) minute -= 2880; }
+  if (ok) {
+    earthGroup.rotation.y = ROT * minute * PI / 180;
+    clouds.rotation.y = minute * 0.00002;                                       // clouds drift slowly
+    const ma = (minute / (27.32 * 1440)) * 2 * PI + 2.1;                         // Moon: one orbit every 27.3 days
+    moon.position.set(Math.cos(ma) * 14, Math.sin(ma) * 14 * 0.09, -Math.sin(ma) * 14);
+    moon.lookAt(0, 0, 0); moon.rotateY(-PI / 2);                                 // same face always toward Earth
+    const lit = (1 - moon.position.clone().normalize().dot(SUN_DIR)) / 2;        // 0 = new moon, 1 = full moon
+    moonLight.position.copy(moon.position); moonLight.intensity = 0.12 * lit;
+    SATS.forEach((s, i) => {
+      const p = toV(eci(s, argLat(s, minute)), dispR(s.altitude)), o = satObjs[i];
+      o.grp.position.copy(p); o.model.lookAt(0, 0, 0);
+      if (o.model.userData.beacon) o.model.userData.beacon.visible = !follow;
+      orbitLines[i].visible = !follow || i === selIdx;
+    });
+    orbitLines[selIdx].material.opacity = follow ? 0.25 : 0.9;
+    marker.visible = drop.visible = !follow;
+    const s = SATS[selIdx], T = period(s.altitude), span = Math.min(T, 1440);
+    for (let k = 0; k < TRACK_N; k++) {
+      const [la, lo] = subPoint(s, minute - span * 0.35 + span * k / (TRACK_N - 1)), v = llToV(la, lo, 1.004);
+      trackPos[k * 3] = v.x; trackPos[k * 3 + 1] = v.y; trackPos[k * 3 + 2] = v.z;
+    }
+    track.geometry.attributes.position.needsUpdate = true;
+    const [mla, mlo] = subPoint(s, minute), mv = llToV(mla, mlo, 1.006);
+    marker.position.copy(mv);
+    const sp = satObjs[selIdx].grp.position, foot = sp.clone().normalize();
+    drop.geometry.setFromPoints([sp, foot]); drop.computeLineDistances();
+    if (follow) {   // keep the chosen view around the satellite while it moves
+      const delta = sp.clone().sub(controls.target);
+      if (delta.length() > 0.5) { controls.target.copy(sp); camera.position.copy(sp.clone().multiplyScalar(1.16).add(new THREE.Vector3(0.06, 0.08, 0.06))); }
+      else { controls.target.add(delta); camera.position.add(delta); }
+    }
+    if (!follow) {   // slower rotate/zoom near the surface so it feels like flying over it
+      const h = Math.max(0.02, camera.position.distanceTo(controls.target) - 1);
+      controls.rotateSpeed = Math.min(0.6, 0.18 * h); controls.zoomSpeed = Math.min(1, 0.35 + 0.3 * h);
+    }
+    controls.update();
+    window.__sunView();
+    renderer.render(scene, camera);
+  }
+  if (now - lastInfo > 120) { info(); lastInfo = now; }
+  requestAnimationFrame(frame);
+}
+
+// keep the view state across page updates
+function save() { window.claude?.hot?.snapshot?.(() => ({selIdx, minute, playing, speed, city: $("city").value})); }
+function start(d) {
+  d = d || {};
+  if (typeof d.minute === "number") minute = d.minute;
+  if (typeof d.speed === "number") speed = d.speed;
+  if (d.playing === false) { playing = false; $("play").textContent = "▶"; }
+  if (d.city && CITIES[d.city]) $("city").value = d.city;
+  paintSpeeds();
+  select(Number.isInteger(d.selIdx) && SATS[d.selIdx] ? d.selIdx : 0);
+  requestAnimationFrame(frame);
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
